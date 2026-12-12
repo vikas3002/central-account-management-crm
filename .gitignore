@@ -1,0 +1,28 @@
+
+# Environment secrets
+.env
+.env.*
+!.env.example
+
+# Python
+venv/
+.venv/
+__pycache__/
+*.pyc
+
+# Database
+*.db
+*.sqlite
+*.sqlite3
+
+# Google credentials
+credentials/
+google-service-account.json
+
+# Node
+node_modules/
+dist/
+
+# Build and editor files
+.vscode/
+.DS_Store
