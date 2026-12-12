@@ -215,3 +215,5 @@ Before using the application with real customer information, maintain:
 **Architecture:** React + FastAPI + SQLAlchemy  
 **AI Model:** GPT-OSS 120B via Groq  
 **Data Integration:** Google Sheets Two-Way Sync
+
+**Live link :-** https://central-account-management-crm-1.onrender.com/
