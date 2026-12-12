@@ -141,6 +141,26 @@ def _s(v) -> str:
     return "" if v is None else str(v).strip()
 
 
+def _phone_from_sheet(v) -> str:
+    s = _s(v)
+    if not s or s.startswith("#"):
+        return ""
+    if s.startswith("'"):
+        s = s[1:].strip()
+    if s.startswith("="):
+        # Recover if a previous USER_ENTERED write turned +91... into =91...
+        recovered = "+" + s[1:].strip()
+        if any(ch.isdigit() for ch in recovered):
+            return recovered
+        return ""
+    return s
+
+
+def _phone_to_sheet(v) -> str:
+    s = _s(v)
+    return s if s else ""
+
+
 def _num(v, default=0.0) -> float:
     try:
         return float(str(v).replace(",", "").strip()) if _s(v) else float(default)
@@ -214,7 +234,7 @@ def import_from_sheet(db: Session):
             obj = models.User(
                 name=_s(r.get("agent_name")) or email,
                 email=email,
-                phone=_s(r.get("phone")) or None,
+                phone=_phone_from_sheet(r.get("phone")) or None,
                 password_hash=hash_password(secrets.token_urlsafe(32)),
                 role=role,
                 region=_s(r.get("region")) or None,
@@ -226,7 +246,7 @@ def import_from_sheet(db: Session):
             users_by_email[email] = obj
         else:
             obj.name = _s(r.get("agent_name")) or obj.name
-            obj.phone = _s(r.get("phone")) or obj.phone
+            obj.phone = _phone_from_sheet(r.get("phone")) or obj.phone
             obj.region = _s(r.get("region")) or obj.region
             obj.active = active
             obj.external_id = ext
@@ -255,7 +275,7 @@ def import_from_sheet(db: Session):
         seen_props.add(ext)
         o_name = _s(r.get("owner_name")) or "Unknown owner"
         o_email = _s(r.get("owner_email")).lower()
-        o_phone = _s(r.get("owner_phone"))
+        o_phone = _phone_from_sheet(r.get("owner_phone"))
         o_city = _s(r.get("city"))
 
         owner = owners_by_email.get(o_email) if o_email else None
@@ -333,7 +353,7 @@ def import_from_sheet(db: Session):
 
         g_name = _s(r.get("guest_name")) or "Guest"
         g_email = _s(r.get("guest_email")).lower()
-        g_phone = _s(r.get("guest_phone"))
+        g_phone = _phone_from_sheet(r.get("guest_phone"))
         guest = guests_by_email.get(g_email) if g_email else None
         if not guest:
             guest = guests_by_name_phone.get((g_name, g_phone)) or (guests_by_name.get(g_name) if not g_phone else None)
@@ -472,7 +492,7 @@ def _property_row_dict(p: models.Property) -> dict:
         "property_type": p.property_type,
         "owner_name": o.name if o else "",
         "owner_email": o.email or "" if o else "",
-        "owner_phone": o.phone or "" if o else "",
+        "owner_phone": _phone_to_sheet(o.phone) if o else "",
         "state": p.state,
         "region": p.region,
         "city": p.city,
@@ -499,7 +519,7 @@ def _booking_row_dict(b: models.Booking) -> dict:
         "property_id": (p.external_id or f"PR{p.id:04d}") if p else "",
         "guest_name": g.name if g else "",
         "guest_email": g.email or "" if g else "",
-        "guest_phone": g.phone or "" if g else "",
+        "guest_phone": _phone_to_sheet(g.phone) if g else "",
         "check_in_date": b.check_in.isoformat(),
         "check_out_date": b.check_out.isoformat(),
         "guest_count": b.guests,
@@ -534,7 +554,7 @@ def _agent_row_dict(db: Session, u: models.User) -> dict:
         "agent_id": u.external_id or f"AG{u.id:03d}",
         "agent_name": u.name,
         "email": u.email,
-        "phone": u.phone or "",
+        "phone": _phone_to_sheet(u.phone),
         "role": "Regional Manager" if u.role == "regional_manager" else "Agent",
         "region": u.region or "",
         "assigned_property_count": prop_count,
@@ -561,7 +581,7 @@ def _upsert_sheet_row(api, tab: str, id_col: str, row_id: str, updates: dict):
         api.values().update(
             spreadsheetId=spreadsheet_id,
             range=f"'{tab}'!A1",
-            valueInputOption="USER_ENTERED",
+            valueInputOption="RAW",
             body={"values": [headers]},
         ).execute()
 
@@ -580,14 +600,14 @@ def _upsert_sheet_row(api, tab: str, id_col: str, row_id: str, updates: dict):
         api.values().update(
             spreadsheetId=spreadsheet_id,
             range=f"'{tab}'!A{target_row_num}",
-            valueInputOption="USER_ENTERED",
+            valueInputOption="RAW",
             body={"values": [ordered]},
         ).execute()
     else:
         api.values().append(
             spreadsheetId=spreadsheet_id,
             range=f"'{tab}'!A1",
-            valueInputOption="USER_ENTERED",
+            valueInputOption="RAW",
             insertDataOption="INSERT_ROWS",
             body={"values": [ordered]},
         ).execute()
@@ -801,7 +821,7 @@ def export_to_sheet(db: Session):
             "agent_id": row_id,
             "agent_name": u.name,
             "email": u.email,
-            "phone": u.phone or "",
+            "phone": _phone_to_sheet(u.phone),
             "role": u.role.replace("_", " ").title() if u.role == "regional_manager" else existing_by_tab["Agents"].get(row_id, {}).get("role", "Agent"),
             "region": u.region or "",
             "assigned_property_count": prop_counts.get(u.id, 0),
@@ -826,7 +846,7 @@ def export_to_sheet(db: Session):
     ]
     def _write_all(api):
         api.values().batchClear(spreadsheetId=spreadsheet_id, body={"ranges": [f"'{t}'!A:AZ" for t in TABS]}).execute()
-        api.values().batchUpdate(spreadsheetId=spreadsheet_id, body={"valueInputOption": "USER_ENTERED", "data": body}).execute()
+        api.values().batchUpdate(spreadsheetId=spreadsheet_id, body={"valueInputOption": "RAW", "data": body}).execute()
 
     _with_sheet_retry(_write_all)
     return {t: len(datasets[t]) for t in TABS}
